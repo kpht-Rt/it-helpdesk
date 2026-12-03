@@ -1,6 +1,6 @@
 const db = LIVE ? liveDb() : demoDb();
 const STATUS = { new: "รอเจ้าหน้าที่รับเรื่อง", in_progress: "กำลังแก้ไข", resolved: "แก้ได้แล้ว รอปิดเรื่อง", closed: "เสร็จเรียบร้อย" };
-const CHANNEL = { web: "หน้าเว็บ", phone: "โทรศัพท์", line: "ไลน์", walkin: "เดินมาแจ้ง" };
+const CHANNEL = { web: "หน้าเว็บ", phone: "โทรศัพท์", line: "Line", walkin: "เดินมาแจ้ง", chatface: "แชทเฟสบุ๊ค" };
 const CATS = [...Object.keys(CATEGORIES), "อื่น ๆ"];
 let user = null, view = "report";
 
@@ -216,7 +216,7 @@ async function statsView() {
         stat("เรื่องที่แจ้งทั้งหมด", current.length),
         stat("เสร็จเรียบร้อยแล้ว", current.filter(t => t.status === "closed").length),
         stat("ผู้แจ้งแก้เองได้", pct(current.filter(t => t.self_solved).length, current.length)),
-        stat("ระบบเดาประเภทปัญหาถูก", pct(confirmed.filter(t => t.category === t.suggested_category).length, confirmed.length)),
+        stat("AI แบบใช้กฎ คัดประเภทปัญหาถูก", pct(confirmed.filter(t => t.category === t.suggested_category).length, confirmed.length)),
         stat("เฉลี่ยรอเจ้าหน้าที่รับเรื่อง", avg)),
       group("ประเภทปัญหาที่พบ", t => t.category || t.suggested_category),
       group("ความด่วนของเรื่อง", t => t.priority || t.suggested_priority),
