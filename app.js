@@ -1,5 +1,5 @@
 const db = LIVE ? liveDb() : demoDb();
-const STATUS = { new: "รับเรื่องใหม่", in_progress: "กำลังดำเนินการ", resolved: "รอเจ้าหน้าที่ปิดงาน", closed: "ปิดงาน" };
+const STATUS = { new: "รอเจ้าหน้าที่รับเรื่อง", in_progress: "กำลังแก้ไข", resolved: "แก้ได้แล้ว รอปิดเรื่อง", closed: "เสร็จเรียบร้อย" };
 const CHANNEL = { web: "หน้าเว็บ", phone: "โทรศัพท์", line: "ไลน์", walkin: "เดินมาแจ้ง" };
 const CATS = [...Object.keys(CATEGORIES), "อื่น ๆ"];
 let user = null, view = "report";
@@ -28,11 +28,11 @@ const run = fn => async (...a) => { try { await fn(...a); } catch (e) { alert("�
 
 const VIEWS = {
   report: ["แจ้งปัญหา", ["reporter", "staff", "head"], reportView],
-  mine: ["เรื่องของฉัน", ["reporter"], () => ticketsView(false)],
-  queue: ["งานทั้งหมด", ["staff", "head"], () => ticketsView(true)],
-  kb: ["คลังความรู้", ["reporter", "staff", "head"], kbView],
-  assets: ["อุปกรณ์/โปรแกรม", ["staff"], assetsView],
-  stats: ["รายงานสรุป", ["staff", "head"], statsView]
+  mine: ["ติดตามเรื่องของฉัน", ["reporter"], () => ticketsView(false)],
+  queue: ["เรื่องที่แจ้งเข้ามา", ["staff", "head"], () => ticketsView(true)],
+  kb: ["วิธีแก้ปัญหาเบื้องต้น", ["reporter", "staff", "head"], kbView],
+  assets: ["รายการอุปกรณ์", ["staff"], assetsView],
+  stats: ["สรุปประจำเดือน", ["staff", "head"], statsView]
 };
 
 async function render() {
@@ -59,7 +59,7 @@ function loginView() {
   const email = h("input", { type: "email", autocomplete: "username" });
   const pass = h("input", { type: "password", autocomplete: "current-password" });
   $main.replaceChildren(h("form", { class: "card", onsubmit: e => { e.preventDefault(); run(async () => { await db.signIn(email.value, pass.value); await render(); })(); } },
-    h("h2", {}, "เข้าสู่ระบบ"), field("อีเมล", email), field("รหัสผ่านของระบบ Helpdesk", pass), h("button", {}, "เข้าสู่ระบบ")));
+    h("h2", {}, "เข้าสู่ระบบ"), field("อีเมล", email), field("รหัสผ่าน (ของระบบแจ้งปัญหานี้)", pass), h("button", {}, "เข้าสู่ระบบ")));
 }
 
 async function reportView() {
@@ -67,9 +67,9 @@ async function reportView() {
   const assets = await db.list("assets");
   const f = {
     device: h("input", { placeholder: "เช่น เครื่องพิมพ์ห้องธุรการ, Wi-Fi, Zoom" }),
-    location: h("input", { placeholder: "อาคาร/ห้อง" }),
+    location: h("input", { placeholder: "เช่น ชั้น 2 ห้องธุรการ" }),
     started_when: h("input", { placeholder: "เช่น เช้าวันนี้ 9.00 น." }),
-    description: h("textarea", { placeholder: "เกิดอะไรขึ้น มีข้อความเตือนว่าอะไร ลองทำอะไรไปแล้ว" })
+    description: h("textarea", { placeholder: "เช่น สั่งพิมพ์แล้วไม่ออก มีไฟสีแดงกะพริบ ลองปิดเปิดเครื่องแล้ว" })
   };
   const list = h("datalist", { id: "assetlist" }, assets.map(a => h("option", { value: a.name })));
   f.device.setAttribute("list", "assetlist");
@@ -79,7 +79,7 @@ async function reportView() {
 
   const check = () => {
     const t = Object.fromEntries(Object.entries(f).map(([k, el]) => [k, el.value.trim()]));
-    if (!t.device || !t.description) return alert("กรุณากรอกอุปกรณ์/โปรแกรม และอาการ");
+    if (!t.device || !t.description) return alert("กรุณาบอกว่าอะไรเสีย และเกิดปัญหาอย่างไร");
     const r = triage(t), arts = suggestArticles(t, kb);
     let sent = false;
     const send = selfSolved => run(async () => {
@@ -90,60 +90,61 @@ async function reportView() {
       if (staff && selfSolved) row.status = "resolved";
       try { await db.insert("tickets", row); } catch (e) { sent = false; throw e; }
       Object.values(f).forEach(el => el.value = ""); onBehalf.value = "";
-      out.replaceChildren(h("div", { class: "card" }, "บันทึกเรื่องเรียบร้อยแล้ว"));
+      out.replaceChildren(h("div", { class: "card" }, selfSolved ? "ดีใจที่แก้ได้แล้ว ระบบจดบันทึกไว้เรียบร้อย" : "ส่งเรื่องแล้ว เจ้าหน้าที่จะตรวจสอบให้"));
     });
     out.replaceChildren(h("div", { class: "card" },
-      h("h2", {}, "ผลคัดแยกเบื้องต้น (รอเจ้าหน้าที่ยืนยัน)"),
+      h("h2", {}, "ตรวจสอบข้อมูลก่อนส่ง"),
       h("div", {}, r.summary),
-      h("span", { class: "tag" }, "หมวด: " + r.category),
+      h("span", { class: "tag" }, "ประเภทปัญหา: " + r.category),
       h("span", { class: "tag" + (r.priority === "เร่งด่วน" ? " urgent" : "") }, "ความเร่งด่วน: " + r.priority),
-      r.missing && h("div", { class: "warn" }, "ข้อมูลที่ยังขาด: " + r.missing + " (กรอกเพิ่มแล้วกดตรวจสอบอีกครั้งได้)"),
-      h("h3", {}, "วิธีแก้เบื้องต้นจากคลังความรู้"),
+      r.missing && h("div", { class: "warn" }, "ถ้าบอกเพิ่มได้จะช่วยให้แก้เร็วขึ้น: " + r.missing + " (กรอกเพิ่มแล้วกดปุ่มดูวิธีแก้อีกครั้ง)"),
+      h("h3", {}, "ลองแก้ด้วยตัวเองก่อน"),
       arts.length ? arts.map(a => h("div", { class: "card" }, h("h3", {}, a.title), h("div", { class: "pre" }, a.steps)))
-                  : h("div", {}, "ยังไม่มีบทความที่ตรงกับปัญหานี้ กรุณาส่งเรื่องให้เจ้าหน้าที่"),
+                  : h("div", {}, "ยังไม่มีวิธีแก้สำหรับปัญหานี้ กดส่งเรื่องให้เจ้าหน้าที่ได้เลย"),
       h("button", { onclick: send(false) }, "ส่งเรื่องให้เจ้าหน้าที่"),
-      arts.length && r.category !== "รหัสผ่าน/สิทธิ์" ? h("button", { class: "ghost", onclick: send(true) }, "แก้ได้เองแล้ว (บันทึกไว้)") : null));
+      arts.length && r.category !== "รหัสผ่าน/สิทธิ์" ? h("button", { class: "ghost", onclick: send(true) }, "ลองแล้วหาย ไม่ต้องให้เจ้าหน้าที่ช่วย") : null));
   };
 
   $main.append(h("div", { class: "card" },
-    h("h2", {}, "แจ้งปัญหาไอที"),
+    h("h2", {}, "แจ้งปัญหาคอมพิวเตอร์และอินเทอร์เน็ต"),
+    h("div", {}, "ทำ 3 ขั้น: 1) กรอกข้อมูล  2) กดปุ่มดูวิธีแก้  3) กดส่งเรื่อง (เรื่องจะยังไม่ถูกส่งจนกว่าจะกดส่ง) ช่องที่มี * ต้องกรอก"),
     h("div", { class: "warn" }, "ห้ามพิมพ์รหัสผ่านในแบบฟอร์มนี้ เจ้าหน้าที่จะไม่ขอรหัสผ่านของคุณ"),
-    staff && h("div", { class: "row" }, field("ช่องทางที่รับแจ้ง", channel), field("บันทึกแทน", onBehalf)),
-    field("อุปกรณ์ / โปรแกรม *", f.device), list,
-    h("div", { class: "row" }, field("สถานที่", f.location), field("เริ่มเป็นเมื่อไร", f.started_when)),
-    field("อาการ *", f.description),
-    h("button", { onclick: check }, "ตรวจสอบและดูวิธีแก้")), out);
+    staff && h("div", { class: "row" }, field("รับแจ้งมาทางไหน", channel), field("ชื่อคนที่แจ้ง (กรณีกรอกแทน)", onBehalf)),
+    field("อะไรมีปัญหา *", f.device), list,
+    h("div", { class: "row" }, field("อยู่ที่ไหน", f.location), field("เป็นตั้งแต่เมื่อไร", f.started_when)),
+    field("เกิดปัญหาอย่างไร *", f.description),
+    h("button", { onclick: check }, "ดูวิธีแก้")), out);
 }
 
 async function ticketsView(all) {
   let rows = await db.list("tickets");
   if (!all && LIVE) rows = rows.filter(t => t.reporter_id === user.id);
-  const filter = select({ open: "ยังไม่ปิด", closed: "ปิดแล้ว", all: "ทั้งหมด" }, "open");
+  const filter = select({ open: "ยังไม่เสร็จ", closed: "เสร็จแล้ว", all: "ทั้งหมด" }, "open");
   const box = h("div");
   const draw = () => {
     const shown = rows.filter(t => filter.value === "all" || (filter.value === "closed") === (t.status === "closed"));
-    box.replaceChildren(...(shown.length ? shown.map(card) : [h("div", { class: "card" }, "ไม่มีรายการ")]));
+    box.replaceChildren(...(shown.length ? shown.map(card) : [h("div", { class: "card" }, "ยังไม่มีเรื่องในรายการนี้")]));
   };
   const card = t => {
     const el = h("div", { class: "card" },
       h("h3", {}, t.summary),
       h("span", { class: "tag" }, STATUS[t.status]),
-      h("span", { class: "tag" }, t.category || t.suggested_category + " (เสนอ)"),
-      h("span", { class: "tag" + ((t.priority || t.suggested_priority) === "เร่งด่วน" ? " urgent" : "") }, t.priority || t.suggested_priority + " (เสนอ)"),
-      t.self_solved && h("span", { class: "tag" }, "ผู้ใช้แก้เอง"),
+      h("span", { class: "tag" }, t.category || t.suggested_category + " (ระบบเดา)"),
+      h("span", { class: "tag" + ((t.priority || t.suggested_priority) === "เร่งด่วน" ? " urgent" : "") }, t.priority || t.suggested_priority + " (ระบบเดา)"),
+      t.self_solved && h("span", { class: "tag" }, "ผู้แจ้งแก้เองได้"),
       h("div", {}, `ผู้แจ้ง: ${t.reporter_name} · ${CHANNEL[t.channel]} · ${fmt(t.created_at)}`),
-      h("div", {}, `สถานที่: ${t.location || "-"} · เริ่มเป็น: ${t.started_when || "-"}`),
+      h("div", {}, `ที่ไหน: ${t.location || "-"} · เป็นตั้งแต่: ${t.started_when || "-"}`),
       h("div", { class: "pre" }, t.description),
-      t.missing_info && h("div", { class: "warn" }, "ข้อมูลที่ยังขาด: " + t.missing_info),
-      t.resolution && h("div", { class: "pre" }, "วิธีแก้ไข: " + t.resolution));
+      t.missing_info && h("div", { class: "warn" }, "ควรถามเพิ่ม: " + t.missing_info),
+      t.resolution && h("div", { class: "pre" }, "เจ้าหน้าที่แก้ไขโดย: " + t.resolution));
     if (user.role === "staff") {
       const cat = select(asOptions(CATS), t.category || t.suggested_category);
       const pri = select(asOptions(PRIORITIES), t.priority || t.suggested_priority);
       const st = select(STATUS, t.status);
       const res = h("textarea", { value: t.resolution });
-      el.append(h("div", { class: "row" }, field("หมวดหมู่", cat), field("ความเร่งด่วน", pri), field("สถานะ", st)),
-        field("บันทึกการแก้ไข", res),
-        h("button", { onclick: run(async () => { await db.update("tickets", t.id, { category: cat.value, priority: pri.value, status: st.value, resolution: res.value }); await render(); }) }, "ยืนยันและบันทึก"));
+      el.append(h("div", { class: "row" }, field("ประเภทปัญหา", cat), field("ด่วนแค่ไหน", pri), field("ตอนนี้ถึงขั้นไหน", st)),
+        field("แก้ไขอย่างไร", res),
+        h("button", { onclick: run(async () => { await db.update("tickets", t.id, { category: cat.value, priority: pri.value, status: st.value, resolution: res.value }); await render(); }) }, "บันทึก"));
     }
     return el;
   };
@@ -158,25 +159,25 @@ async function kbView() {
   const editor = a => {
     const title = h("input", { value: a.title || "" });
     const cat = select(asOptions(CATS), a.category);
-    const keys = h("input", { value: a.keywords || "", placeholder: "คั่นด้วยจุลภาค เช่น ปริ้น,printer" });
+    const keys = h("input", { value: a.keywords || "", placeholder: "คำที่ผู้ใช้น่าจะพิมพ์ คั่นด้วย , เช่น ปริ้น,printer" });
     const steps = h("textarea", { value: a.steps || "" });
     const save = approved => run(async () => {
-      if (!title.value.trim() || !steps.value.trim()) return alert("กรุณากรอกชื่อเรื่องและขั้นตอน");
+      if (!title.value.trim() || !steps.value.trim()) return alert("กรุณากรอกชื่อปัญหาและวิธีแก้");
       const row = { title: title.value.trim(), category: cat.value, keywords: keys.value, steps: steps.value, approved };
       a.id ? await db.update("kb_articles", a.id, row) : await db.insert("kb_articles", row);
       await render();
     });
     return h("details", { class: "card" },
-      h("summary", {}, a.id ? `${a.approved ? "✔ อนุมัติแล้ว" : "ฉบับร่าง"} : ${a.title}` : "+ เพิ่มบทความใหม่"),
-      field("ชื่อเรื่อง", title), field("หมวดหมู่", cat), field("คำสำคัญ", keys), field("ขั้นตอนการแก้", steps),
-      h("button", { onclick: save(true) }, "บันทึกและอนุมัติ"),
-      h("button", { class: "ghost", onclick: save(false) }, "บันทึกเป็นฉบับร่าง"));
+      h("summary", {}, a.id ? `${a.approved ? "✔ ผู้ใช้เห็นแล้ว" : "ผู้ใช้ยังไม่เห็น"} : ${a.title}` : "+ เพิ่มวิธีแก้ใหม่"),
+      field("ชื่อปัญหา", title), field("ประเภทปัญหา", cat), field("คำค้นหา", keys), field("วิธีแก้ทีละขั้น", steps),
+      h("button", { onclick: save(true) }, "บันทึกและให้ผู้ใช้เห็น"),
+      h("button", { class: "ghost", onclick: save(false) }, "บันทึกไว้ก่อน (ผู้ใช้ยังไม่เห็น)"));
   };
   if (staff) $main.append(editor({}), ...rows.map(editor));
   else {
     const ok = rows.filter(a => a.approved);
     $main.append(...(ok.length ? ok.map(a => h("div", { class: "card" }, h("h3", {}, a.title), h("span", { class: "tag" }, a.category), h("div", { class: "pre" }, a.steps)))
-                              : [h("div", { class: "card" }, "ยังไม่มีบทความที่อนุมัติ")]));
+                              : [h("div", { class: "card" }, "ยังไม่มีวิธีแก้ปัญหาให้อ่าน")]));
   }
 }
 
@@ -212,14 +213,14 @@ async function statsView() {
     };
     out.replaceChildren(
       h("div", { class: "row" },
-        stat("เรื่องทั้งหมด", current.length),
-        stat("ปิดงานแล้ว", current.filter(t => t.status === "closed").length),
-        stat("ผู้ใช้แก้เองได้", pct(current.filter(t => t.self_solved).length, current.length)),
-        stat("คัดหมวดตรงกับเจ้าหน้าที่", pct(confirmed.filter(t => t.category === t.suggested_category).length, confirmed.length)),
-        stat("เวลาเฉลี่ยจนยืนยันเรื่อง", avg)),
-      group("แยกตามหมวดหมู่", t => t.category || t.suggested_category),
-      group("แยกตามความเร่งด่วน", t => t.priority || t.suggested_priority),
-      group("แยกตามช่องทาง", t => CHANNEL[t.channel]));
+        stat("เรื่องที่แจ้งทั้งหมด", current.length),
+        stat("เสร็จเรียบร้อยแล้ว", current.filter(t => t.status === "closed").length),
+        stat("ผู้แจ้งแก้เองได้", pct(current.filter(t => t.self_solved).length, current.length)),
+        stat("ระบบเดาประเภทปัญหาถูก", pct(confirmed.filter(t => t.category === t.suggested_category).length, confirmed.length)),
+        stat("เฉลี่ยรอเจ้าหน้าที่รับเรื่อง", avg)),
+      group("ประเภทปัญหาที่พบ", t => t.category || t.suggested_category),
+      group("ความด่วนของเรื่อง", t => t.priority || t.suggested_priority),
+      group("แจ้งเข้ามาทางไหน", t => CHANNEL[t.channel]));
   };
   const csv = () => {
     const cols = ["id", "created_at", "reporter_name", "channel", "device", "location", "description", "suggested_category", "category", "priority", "status", "self_solved", "resolution", "confirmed_at", "closed_at"];
@@ -229,8 +230,8 @@ async function statsView() {
     h("a", { href: URL.createObjectURL(new Blob(["﻿" + text], { type: "text/csv" })), download: `helpdesk-${month.value}.csv` }).click();
   };
   month.onchange = draw;
-  $main.append(h("div", { class: "card" }, h("h2", {}, "รายงานประจำเดือน"), field("เดือน", month),
-    h("button", { onclick: () => window.print() }, "พิมพ์ / บันทึก PDF"), h("button", { class: "ghost", onclick: csv }, "ดาวน์โหลด CSV")), out);
+  $main.append(h("div", { class: "card" }, h("h2", {}, "สรุปประจำเดือน"), field("เดือน", month),
+    h("button", { onclick: () => window.print() }, "พิมพ์ หรือบันทึกเป็น PDF"), h("button", { class: "ghost", onclick: csv }, "ดาวน์โหลดเป็นไฟล์ตาราง (Excel)")), out);
   draw();
 }
 
