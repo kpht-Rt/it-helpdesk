@@ -18,6 +18,12 @@ function demoDb() {
   return {
     setDemoRole(r) { role = r; },
     async changePassword() {},
+    async uploadImage(blob) { return await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(blob); }); },
+    async imageUrl(path) { return path; },
+    async reopen(id) {
+      const d = load(), r = d.tickets.find(x => x.id === id);
+      if (r) { r.status = "new"; r.closed_at = null; r.description += "\n[ผู้แจ้งแจ้งว่ายังไม่หาย]"; save(d); }
+    },
     async me() { return me(); },
     async list(table) { return (load()[table] || []).slice().sort((a, b) => b.id - a.id); },
     async insert(table, row) {
@@ -47,6 +53,19 @@ function liveDb() {
   return {
     async signIn(email, password) { check(await sb.auth.signInWithPassword({ email, password })); },
     async signOut() { await sb.auth.signOut(); },
+    async uploadImage(blob) {
+      const { data } = await sb.auth.getSession();
+      const path = `${data.session.user.id}/${Date.now()}.jpg`;
+      const { error } = await sb.storage.from("ticket-images").upload(path, blob, { contentType: "image/jpeg" });
+      if (error) throw new Error("แนบรูปไม่สำเร็จ: " + error.message);
+      return path;
+    },
+    async imageUrl(path) {
+      const { data, error } = await sb.storage.from("ticket-images").createSignedUrl(path, 300);
+      if (error) throw new Error("เปิดรูปไม่ได้: " + error.message);
+      return data.signedUrl;
+    },
+    async reopen(id) { check(await sb.rpc("reopen_my_ticket", { tid: id })); },
     async changePassword(pw) { check(await sb.auth.updateUser({ password: pw })); },
     async me() {
       const { data } = await sb.auth.getSession();

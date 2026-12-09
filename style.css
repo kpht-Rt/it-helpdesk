@@ -31,3 +31,5 @@ td input,td select{width:100%}
 .muted{color:#5a6775;margin:0 0 10px}
 td input,td select{min-width:150px}
 @media(max-width:600px){td input,td select{min-width:110px}}
+.ok{background:#e8f6ec;border:1px solid #b9e2c4;border-radius:8px;padding:8px 10px;margin:8px 0}
+img.attach{display:block;max-width:100%;margin-top:8px;border-radius:8px;border:1px solid #e3e8ef}

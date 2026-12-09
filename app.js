@@ -25,6 +25,20 @@ const select = (options, value) => {
 const asOptions = list => Object.fromEntries(list.map(x => [x, x]));
 const fmt = d => d ? new Date(d).toLocaleString("th-TH", { dateStyle: "short", timeStyle: "short" }) : "-";
 const $main = document.getElementById("main");
+const seenKey = () => "seen-" + user.id;
+const getSeen = () => { try { return JSON.parse(localStorage.getItem(seenKey())) || []; } catch { return []; } };
+const setSeen = ids => { try { localStorage.setItem(seenKey(), JSON.stringify(ids)); } catch {} };
+const isDone = t => !t.self_solved && (t.status === "resolved" || t.status === "closed");
+async function shrink(file) {
+  if (!file.type.startsWith("image/")) throw new Error("แนบได้เฉพาะไฟล์รูปภาพ");
+  let bmp;
+  try { bmp = await createImageBitmap(file); } catch { throw new Error("อ่านรูปนี้ไม่ได้ ลองใช้รูปแบบ JPG หรือ PNG"); }
+  const s = Math.min(1, 1280 / Math.max(bmp.width, bmp.height));
+  const c = document.createElement("canvas");
+  c.width = Math.round(bmp.width * s); c.height = Math.round(bmp.height * s);
+  c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
+  return await new Promise((res, rej) => c.toBlob(b => b ? res(b) : rej(new Error("ย่อรูปไม่สำเร็จ")), "image/jpeg", 0.8));
+}
 const run = fn => async (...a) => { try { await fn(...a); } catch (e) { alert("เกิดข้อผิดพลาด: " + e.message); } };
 
 const VIEWS = {
@@ -50,9 +64,15 @@ async function render() {
     box.append(user.full_name + " ", h("button", { class: "ghost", onclick: run(async () => { view = "password"; await render(); }) }, "เปลี่ยนรหัสผ่าน"), " ", h("button", { class: "ghost", onclick: run(async () => { await db.signOut(); await render(); }) }, "ออกจากระบบ"));
   }
   if (!VIEWS[view][1].includes(user.role)) view = "report";
+  let news = 0;
+  if (user.role === "reporter") {
+    const seen = getSeen();
+    news = (await db.list("tickets")).filter(t => (!LIVE || t.reporter_id === user.id) && isDone(t) && !seen.includes(t.id)).length;
+  }
   for (const [key, [label, roles]] of Object.entries(VIEWS))
     if (key !== "password" && roles.includes(user.role))
-      nav.append(h("button", { class: key === view ? "" : "ghost", onclick: run(async () => { view = key; editingAsset = null; await render(); }) }, label));
+      nav.append(h("button", { class: key === view ? "" : "ghost", onclick: run(async () => { view = key; editingAsset = null; await render(); }) },
+        key === "mine" && news ? `${label} (${news} เรื่องมีความคืบหน้า)` : label));
   $main.replaceChildren();
   await VIEWS[view][2]();
 }
@@ -78,6 +98,7 @@ async function reportView() {
   const staff = user.role === "staff";
   const channel = select(CHANNEL, "web"), onBehalf = h("input", { placeholder: "ชื่อผู้แจ้ง" });
   const out = h("div");
+  const photo = h("input", { type: "file", accept: "image/*" });
 
   const check = () => {
     const t = Object.fromEntries(Object.entries(f).map(([k, el]) => [k, el.value.trim()]));
@@ -90,8 +111,11 @@ async function reportView() {
       const row = { ...t, summary: r.summary, suggested_category: r.category, suggested_priority: r.priority, missing_info: r.missing, self_solved: selfSolved };
       if (staff) Object.assign(row, { channel: channel.value, reporter_name: onBehalf.value.trim() || user.full_name });
       if (staff && selfSolved) row.status = "resolved";
-      try { await db.insert("tickets", row); } catch (e) { sent = false; throw e; }
-      Object.values(f).forEach(el => el.value = ""); onBehalf.value = "";
+      try {
+        if (photo.files[0]) row.image_path = await db.uploadImage(await shrink(photo.files[0]));
+        await db.insert("tickets", row);
+      } catch (e) { sent = false; throw e; }
+      Object.values(f).forEach(el => el.value = ""); onBehalf.value = ""; photo.value = "";
       out.replaceChildren(h("div", { class: "card" }, selfSolved ? "ดีใจที่แก้ได้แล้ว ระบบจดบันทึกไว้เรียบร้อย" : "ส่งเรื่องแล้ว เจ้าหน้าที่จะตรวจสอบให้"));
     });
     out.replaceChildren(h("div", { class: "card" },
@@ -115,13 +139,17 @@ async function reportView() {
     field("อะไรมีปัญหา *", f.device), list,
     h("div", { class: "row" }, field("อยู่ที่ไหน", f.location), field("เป็นตั้งแต่เมื่อไร", f.started_when)),
     field("เกิดปัญหาอย่างไร *", f.description),
+    field("แนบรูป เช่น ภาพหน้าจอที่ขึ้นข้อความผิดพลาด (ไม่บังคับ)", photo),
+    h("div", { class: "muted" }, "อย่าถ่ายให้เห็นรหัสผ่านหรือข้อมูลส่วนตัว ระบบย่อรูปให้อัตโนมัติ"),
     h("button", { onclick: check }, "ดูวิธีแก้")), out);
 }
 
 async function ticketsView(all) {
   let rows = await db.list("tickets");
   if (!all && LIVE) rows = rows.filter(t => t.reporter_id === user.id);
-  const filter = select({ open: "ยังไม่เสร็จ", closed: "เสร็จแล้ว", all: "ทั้งหมด" }, "open");
+  const seenBefore = !all ? getSeen() : [];
+  if (!all) setSeen(rows.filter(isDone).map(t => t.id));
+  const filter = select({ open: "ยังไม่เสร็จ", closed: "เสร็จแล้ว", all: "ทั้งหมด" }, all ? "open" : "all");
   const search = h("input", { type: "search", placeholder: "พิมพ์ชื่อผู้แจ้ง อุปกรณ์ สถานที่ หรืออาการ" });
   const box = h("div");
   const draw = () => {
@@ -142,6 +170,17 @@ async function ticketsView(all) {
       h("div", { class: "pre" }, t.description),
       t.missing_info && h("div", { class: "warn" }, "ควรถามเพิ่ม: " + t.missing_info),
       t.resolution && h("div", { class: "pre" }, "เจ้าหน้าที่แก้ไขโดย: " + t.resolution));
+    if (t.image_path) {
+      const img = h("img", { class: "attach", hidden: true, alt: "รูปที่แนบ" });
+      el.append(h("button", { class: "ghost", onclick: run(async () => { img.src = await db.imageUrl(t.image_path); img.hidden = false; }) }, "ดูรูปที่แนบ"), img);
+    }
+    if (!all && isDone(t)) {
+      el.append(h("div", { class: "ok" }, (seenBefore.includes(t.id) ? "" : "ใหม่: ") + (t.status === "closed" ? "เจ้าหน้าที่แก้ไขและปิดเรื่องนี้แล้ว" : "เจ้าหน้าที่แก้ไขแล้ว รอยืนยันปิดเรื่อง")),
+        h("button", { class: "ghost", onclick: run(async () => {
+          if (!confirm("แจ้งว่ายังไม่หาย ให้เจ้าหน้าที่ตรวจสอบอีกครั้ง?")) return;
+          await db.reopen(t.id); await render();
+        }) }, "ยังไม่หาย ขอให้ตรวจอีกครั้ง"));
+    }
     if (user.role === "staff") {
       const cat = select(asOptions(CATS), t.category || t.suggested_category);
       const pri = select(asOptions(PRIORITIES), t.priority || t.suggested_priority);
