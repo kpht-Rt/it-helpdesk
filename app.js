@@ -76,7 +76,7 @@ async function reportView() {
   const list = h("datalist", { id: "assetlist" }, assets.map(a => h("option", { value: a.name })));
   f.device.setAttribute("list", "assetlist");
   const staff = user.role === "staff";
-  const channel = select(CHANNEL, "phone"), onBehalf = h("input", { placeholder: "ชื่อผู้แจ้ง" });
+  const channel = select(CHANNEL, "web"), onBehalf = h("input", { placeholder: "ชื่อผู้แจ้ง" });
   const out = h("div");
 
   const check = () => {
@@ -177,7 +177,11 @@ async function kbView() {
       h("summary", {}, a.id ? `${a.approved ? "✔ ผู้ใช้เห็นแล้ว" : "ผู้ใช้ยังไม่เห็น"} : ${a.title}` : "+ เพิ่มวิธีแก้ใหม่"),
       field("ชื่อปัญหา", title), field("ประเภทปัญหา", cat), field("คำค้นหา", keys), field("วิธีแก้ทีละขั้น", steps),
       h("button", { onclick: save(true) }, "บันทึกและให้ผู้ใช้เห็น"),
-      h("button", { class: "ghost", onclick: save(false) }, "บันทึกไว้ก่อน (ผู้ใช้ยังไม่เห็น)"));
+      h("button", { class: "ghost", onclick: save(false) }, "บันทึกไว้ก่อน (ผู้ใช้ยังไม่เห็น)"),
+      a.id && h("button", { class: "ghost", onclick: run(async () => {
+        if (!confirm(`ลบวิธีแก้ "${a.title}" ?\n(ลบแล้วกู้คืนไม่ได้)`)) return;
+        await db.remove("kb_articles", a.id); await render();
+      }) }, "ลบวิธีแก้นี้"));
   };
   if (staff) $main.append(editor({}), ...rows.map(editor));
   else {
