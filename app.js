@@ -10,6 +10,7 @@ function h(tag, props = {}, ...kids) {
   for (const [k, v] of Object.entries(props)) {
     if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
     else if (k === "class") el.className = v;
+    else if (k === "style") el.style.cssText = v;
     else el[k] = v;
   }
   el.append(...kids.flat().filter(x => x !== null && x !== false && x !== undefined));
@@ -50,7 +51,7 @@ async function render() {
   if (!VIEWS[view][1].includes(user.role)) view = "report";
   for (const [key, [label, roles]] of Object.entries(VIEWS))
     if (roles.includes(user.role))
-      nav.append(h("button", { class: key === view ? "" : "ghost", onclick: run(async () => { view = key; await render(); }) }, label));
+      nav.append(h("button", { class: key === view ? "" : "ghost", onclick: run(async () => { view = key; editingAsset = null; await render(); }) }, label));
   $main.replaceChildren();
   await VIEWS[view][2]();
 }
@@ -120,9 +121,12 @@ async function ticketsView(all) {
   let rows = await db.list("tickets");
   if (!all && LIVE) rows = rows.filter(t => t.reporter_id === user.id);
   const filter = select({ open: "ยังไม่เสร็จ", closed: "เสร็จแล้ว", all: "ทั้งหมด" }, "open");
+  const search = h("input", { type: "search", placeholder: "พิมพ์ชื่อผู้แจ้ง อุปกรณ์ สถานที่ หรืออาการ" });
   const box = h("div");
   const draw = () => {
-    const shown = rows.filter(t => filter.value === "all" || (filter.value === "closed") === (t.status === "closed"));
+    const q = search.value.trim().toLowerCase();
+    const shown = rows.filter(t => (filter.value === "all" || (filter.value === "closed") === (t.status === "closed"))
+      && (!q || [t.reporter_name, t.device, t.location, t.description].join(" ").toLowerCase().includes(q)));
     box.replaceChildren(...(shown.length ? shown.map(card) : [h("div", { class: "card" }, "ยังไม่มีเรื่องในรายการนี้")]));
   };
   const card = t => {
@@ -149,7 +153,8 @@ async function ticketsView(all) {
     return el;
   };
   filter.onchange = draw;
-  $main.append(h("div", { class: "card" }, field("แสดง", filter)), box);
+  search.oninput = draw;
+  $main.append(h("div", { class: "card" }, h("div", { class: "row" }, field("แสดง", filter), field("ค้นหา", search))), box);
   draw();
 }
 
@@ -181,13 +186,34 @@ async function kbView() {
   }
 }
 
+let editingAsset = null;
 async function assetsView() {
   const rows = await db.list("assets");
   const name = h("input"), kind = select(asOptions(["อุปกรณ์", "โปรแกรม"])), loc = h("input");
+  const rowView = a => {
+    if (editingAsset !== a.id) {
+      return h("tr", {}, h("td", {}, a.name), h("td", {}, a.kind), h("td", {}, a.location || ""),
+        h("td", { class: "actions" },
+          h("button", { class: "ghost", onclick: () => { editingAsset = a.id; render(); } }, "แก้ไข"),
+          h("button", { class: "ghost", onclick: run(async () => {
+            if (!confirm(`ลบ "${a.name}" ออกจากรายการ?\n(เรื่องที่แจ้งไปแล้วไม่ถูกลบ)`)) return;
+            await db.remove("assets", a.id); await render();
+          }) }, "ลบ")));
+    }
+    const n = h("input", { value: a.name }), k = select(asOptions(["อุปกรณ์", "โปรแกรม"]), a.kind), l = h("input", { value: a.location || "" });
+    return h("tr", {}, h("td", {}, n), h("td", {}, k), h("td", {}, l),
+      h("td", { class: "actions" },
+        h("button", { onclick: run(async () => {
+          if (!n.value.trim()) return alert("กรุณากรอกชื่อ");
+          await db.update("assets", a.id, { name: n.value.trim(), kind: k.value, location: l.value.trim() });
+          editingAsset = null; await render();
+        }) }, "บันทึก"),
+        h("button", { class: "ghost", onclick: () => { editingAsset = null; render(); } }, "ยกเลิก")));
+  };
   $main.append(h("div", { class: "card" }, h("div", { class: "row" }, field("ชื่อ", name), field("ประเภท", kind), field("สถานที่", loc)),
-    h("button", { onclick: run(async () => { if (!name.value.trim()) return; await db.insert("assets", { name: name.value.trim(), kind: kind.value, location: loc.value }); await render(); }) }, "เพิ่ม")),
-    h("div", { class: "card" }, h("table", {}, h("tr", {}, ["ชื่อ", "ประเภท", "สถานที่"].map(x => h("th", {}, x))),
-      rows.map(a => h("tr", {}, h("td", {}, a.name), h("td", {}, a.kind), h("td", {}, a.location))))));
+    h("button", { onclick: run(async () => { if (!name.value.trim()) return; await db.insert("assets", { name: name.value.trim(), kind: kind.value, location: loc.value.trim() }); await render(); }) }, "เพิ่ม")),
+    h("div", { class: "card" }, h("table", {}, h("tr", {}, ["ชื่อ", "ประเภท", "สถานที่", ""].map(x => h("th", {}, x))),
+      rows.map(rowView))));
 }
 
 async function statsView() {
@@ -209,7 +235,9 @@ async function statsView() {
     const group = (title, key) => {
       const m = {};
       current.forEach(t => { const k = key(t); m[k] = (m[k] || 0) + 1; });
-      return h("div", { class: "card" }, h("h3", {}, title), h("table", {}, Object.entries(m).sort((a, b) => b[1] - a[1]).map(([k, n]) => h("tr", {}, h("td", {}, k), h("td", {}, String(n))))));
+      return h("div", { class: "card" }, h("h3", {}, title), Object.entries(m).sort((a, b) => b[1] - a[1]).map(([k, n]) => h("div", { class: "bar" },
+        h("span", {}, k), h("span", { class: "track" }, h("span", { class: "fill", style: `width:${n * 100 / Math.max(...Object.values(m))}%` })), h("b", {}, String(n)))),
+        current.length ? null : h("div", {}, "ยังไม่มีข้อมูลในเดือนนี้"));
     };
     out.replaceChildren(
       h("div", { class: "row" },

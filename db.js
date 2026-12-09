@@ -33,6 +33,9 @@ function demoDb() {
         if (patch.status && patch.status !== "closed") r.closed_at = null;
       }
       Object.assign(r, patch); save(d);
+    },
+    async remove(table, id) {
+      const d = load(); d[table] = d[table].filter(x => x.id !== id); save(d);
     }
   };
 }
@@ -57,6 +60,10 @@ function liveDb() {
       }
     },
     async insert(table, row) { check(await sb.from(table).insert(row)); },
-    async update(table, id, patch) { check(await sb.from(table).update(patch).eq("id", id).select().single()); }
+    async update(table, id, patch) { check(await sb.from(table).update(patch).eq("id", id).select().single()); },
+    async remove(table, id) {
+      const r = check(await sb.from(table).delete().eq("id", id).select());
+      if (!r || !r.length) throw new Error("ลบไม่สำเร็จ (ไม่มีสิทธิ์หรือไม่พบรายการ)");
+    }
   };
 }

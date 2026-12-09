@@ -21,3 +21,10 @@ nav button{margin:0}
 table{width:100%;border-collapse:collapse}td,th{border-bottom:1px solid #e3e8ef;padding:5px;text-align:left}
 @media print{header,nav,button,.noprint{display:none}body{background:#fff}}
 header select{color:#1d2733}
+.bar{display:grid;grid-template-columns:minmax(110px,32%) 1fr auto;gap:10px;align-items:center;padding:3px 0}
+.track{background:#e7edf5;border-radius:4px;height:14px}
+.fill{display:block;height:100%;background:#1c5fad;border-radius:4px;print-color-adjust:exact;-webkit-print-color-adjust:exact}
+@media (max-width:600px){main{padding:10px}nav{padding:8px 10px}nav button{flex:1 1 45%}main button{width:100%;margin-right:0}input,select,textarea,button{font-size:16px}h1{font-size:1.15rem}}
+
+td.actions{white-space:nowrap}td.actions button{margin-right:6px;padding:4px 10px}
+td input,td select{width:100%}
