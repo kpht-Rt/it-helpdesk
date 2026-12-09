@@ -33,7 +33,8 @@ const VIEWS = {
   queue: ["เรื่องที่แจ้งเข้ามา", ["staff", "head"], () => ticketsView(true)],
   kb: ["วิธีแก้ปัญหาเบื้องต้น", ["reporter", "staff", "head"], kbView],
   assets: ["รายการอุปกรณ์", ["staff"], assetsView],
-  stats: ["สรุปประจำเดือน", ["staff", "head"], statsView]
+  stats: ["สรุปประจำเดือน", ["staff", "head"], statsView],
+  password: ["เปลี่ยนรหัสผ่าน", ["reporter", "staff", "head"], passwordView]
 };
 
 async function render() {
@@ -46,11 +47,11 @@ async function render() {
     s.onchange = run(async () => { db.setDemoRole(s.value); view = "report"; await render(); });
     box.append("โหมดทดลอง · ดูในฐานะ ", s);
   } else {
-    box.append(user.full_name + " ", h("button", { class: "ghost", onclick: run(async () => { await db.signOut(); await render(); }) }, "ออกจากระบบ"));
+    box.append(user.full_name + " ", h("button", { class: "ghost", onclick: run(async () => { view = "password"; await render(); }) }, "เปลี่ยนรหัสผ่าน"), " ", h("button", { class: "ghost", onclick: run(async () => { await db.signOut(); await render(); }) }, "ออกจากระบบ"));
   }
   if (!VIEWS[view][1].includes(user.role)) view = "report";
   for (const [key, [label, roles]] of Object.entries(VIEWS))
-    if (roles.includes(user.role))
+    if (key !== "password" && roles.includes(user.role))
       nav.append(h("button", { class: key === view ? "" : "ghost", onclick: run(async () => { view = key; editingAsset = null; await render(); }) }, label));
   $main.replaceChildren();
   await VIEWS[view][2]();
@@ -214,6 +215,22 @@ async function assetsView() {
     h("button", { onclick: run(async () => { if (!name.value.trim()) return; await db.insert("assets", { name: name.value.trim(), kind: kind.value, location: loc.value.trim() }); await render(); }) }, "เพิ่ม")),
     h("div", { class: "card" }, h("table", {}, h("tr", {}, ["ชื่อ", "ประเภท", "สถานที่", ""].map(x => h("th", {}, x))),
       rows.map(rowView))));
+}
+
+async function passwordView() {
+  const p1 = h("input", { type: "password", autocomplete: "new-password" }), p2 = h("input", { type: "password", autocomplete: "new-password" });
+  $main.append(h("div", { class: "card", style: "max-width:460px;margin:0 auto" },
+    h("h3", {}, "เปลี่ยนรหัสผ่าน"),
+    h("p", { class: "muted" }, "ตั้งรหัสผ่านใหม่ที่จำง่ายสำหรับคุณ ยาวอย่างน้อย 8 ตัวอักษร และไม่ซ้ำกับรหัสที่ใช้ที่อื่น"),
+    field("รหัสผ่านใหม่", p1), field("พิมพ์รหัสผ่านใหม่อีกครั้ง", p2),
+    h("button", { onclick: run(async () => {
+      if (p1.value.length < 8) return alert("รหัสผ่านต้องยาวอย่างน้อย 8 ตัวอักษร");
+      if (p1.value !== p2.value) return alert("รหัสผ่านสองช่องไม่ตรงกัน");
+      await db.changePassword(p1.value);
+      alert("เปลี่ยนรหัสผ่านเรียบร้อย ครั้งหน้าให้เข้าสู่ระบบด้วยรหัสใหม่");
+      view = "report"; await render();
+    }) }, "บันทึกรหัสผ่านใหม่"),
+    h("button", { class: "ghost", onclick: run(async () => { view = "report"; await render(); }) }, "ยกเลิก")));
 }
 
 async function statsView() {

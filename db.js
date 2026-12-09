@@ -17,6 +17,7 @@ function demoDb() {
   const me = () => ({ id: "demo", full_name: "ผู้ใช้ทดลอง", role });
   return {
     setDemoRole(r) { role = r; },
+    async changePassword() {},
     async me() { return me(); },
     async list(table) { return (load()[table] || []).slice().sort((a, b) => b.id - a.id); },
     async insert(table, row) {
@@ -46,6 +47,7 @@ function liveDb() {
   return {
     async signIn(email, password) { check(await sb.auth.signInWithPassword({ email, password })); },
     async signOut() { await sb.auth.signOut(); },
+    async changePassword(pw) { check(await sb.auth.updateUser({ password: pw })); },
     async me() {
       const { data } = await sb.auth.getSession();
       if (!data.session) return null;
